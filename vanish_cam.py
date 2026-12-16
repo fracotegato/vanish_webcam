@@ -894,6 +894,16 @@ def self_test() -> int:
     return 0
 
 
+def _report_mode(mode: str) -> None:
+    """Tell the hub's panel which mode is running (no-op outside the hub)."""
+    try:
+        import hub_status
+    except ImportError:
+        return
+    hub_status.report_mode(mode)
+
+
+
 def next_mode_for_key(key: int, current: str, available: tuple[str, ...]) -> str | None:
     """Mode picked by a keypress while running: 1-9 choose directly, N/B cycle."""
     if ord("1") <= key <= ord("9"):
@@ -1030,6 +1040,7 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str,
             print("[Itachi] Tocca le due mani davanti al centro del petto. "
                   "Rilascia il gesto e ripetilo per riapparire.")
 
+    _report_mode(mode)
     try:
         while True:
             if license_session is not None:
