@@ -894,6 +894,19 @@ def self_test() -> int:
     return 0
 
 
+def next_mode_for_key(key: int, current: str, available: tuple[str, ...]) -> str | None:
+    """Mode picked by a keypress while running: 1-9 choose directly, N/B cycle."""
+    if ord("1") <= key <= ord("9"):
+        index = key - ord("1")
+        target = available[index] if index < len(available) else None
+    elif key in (ord("n"), ord("b")) and current in available:
+        step = 1 if key == ord("n") else -1
+        target = available[(available.index(current) + step) % len(available)]
+    else:
+        return None
+    return target if target != current else None
+
+
 def run(license_session=None) -> int:
     args = parse_args()
     if getattr(args, "self_test", False):
@@ -915,40 +928,69 @@ def run(license_session=None) -> int:
         args.goku_delay = choose_goku_delay(check_license=check) if check else choose_goku_delay()
         if args.goku_delay is None:
             return 0
+    # camera, window, OBS output and background outlive a mode switch (N / B / 1-9)
+    session: dict = {"modes": available}
     with ExitStack() as resources:
-        if check:
-            check()
-            return run_camera(args, resources, mode, license_session)
-        return run_camera(args, resources, mode)
+        while True:
+            session.pop("next_mode", None)
+            if check:
+                check()
+                license_session.backend.mode = mode if mode in LICENSE_REPORTED_MODES else "full"
+                code = run_camera(args, resources, mode, license_session, session)
+            else:
+                code = run_camera(args, resources, mode, None, session)
+            mode = session.get("next_mode")
+            if mode is None:
+                return code
 
 
-def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, license_session=None) -> int:
+def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str,
+               license_session=None, session: dict | None = None) -> int:
+    # `resources` lives for the whole run (camera, window, virtual camera). With a
+    # session the per-mode objects get their own stack, so switching mode leaves the
+    # camera, the OBS output and the captured background untouched.
+    mode_resources = ExitStack() if session is not None else resources
+    if session is not None:
+        resources.callback(mode_resources.close)  # also covers a failure while setting up
     download_models(mode)
-    capture = open_camera(args.camera, args.width, args.height)
-    resources.callback(capture.release)
-    capture.set(cv2.CAP_PROP_FPS, args.fps)
+    if session is not None and "capture" in session:
+        capture = session["capture"]
+    else:
+        capture = open_camera(args.camera, args.width, args.height)
+        resources.callback(capture.release)
+        capture.set(cv2.CAP_PROP_FPS, args.fps)
+        if session is not None:
+            session["capture"] = capture
     segmenter, recognizer = create_tasks(mode)
     if os.environ.get("VANISH_SYNC_ANALYSIS") != "1":
         # gesture/pose analysis takes 25-100 ms: keep it off the 33 ms video loop
         recognizer = AsyncRecognizer(recognizer)
-    resources.callback(segmenter.close)
-    resources.callback(recognizer.close)
+    mode_resources.callback(segmenter.close)
+    mode_resources.callback(recognizer.close)
     log_sprite = load_log() if mode == "naruto" else None
     sound_path = {"naruto": SOUND_PATH, "goku": TELEPORT_SOUND_PATH}.get(mode)
     vanish_sound = VanishSound(sound_path) if sound_path is not None else None
     if vanish_sound is not None:
-        resources.callback(vanish_sound.close)
-    resources.callback(cv2.destroyAllWindows)
-    cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(WINDOW_NAME, args.width, args.height)
+        mode_resources.callback(vanish_sound.close)
+    first_window = session is None or "window" not in session
+    if first_window:
+        resources.callback(cv2.destroyAllWindows)
+        cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(WINDOW_NAME, args.width, args.height)
+        if session is not None:
+            session["window"] = True
 
+    # a switch hands over the fullscreen choice and the empty-room background
     state = AppState(
-        calibration_started=time.perf_counter(), fullscreen=args.fullscreen
+        calibration_started=time.perf_counter(),
+        fullscreen=session.get("fullscreen", args.fullscreen) if session is not None else args.fullscreen,
     )
-    if state.fullscreen:
+    if state.fullscreen and first_window:
         set_fullscreen(True)
 
-    background: np.ndarray | None = None
+    background: np.ndarray | None = session.get("background") if session is not None else None
+    if background is not None:
+        state.phase = "ready"
     background_samples: list[np.ndarray] = []
     last_mask: np.ndarray | None = None
     last_mask_at = float("-inf")
@@ -964,12 +1006,19 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
     goku_delay = getattr(args,"goku_delay",HOLD_SECONDS)
     goku_gate = GokuGestureGate(hold_seconds=goku_delay) if mode == "goku" else None
     goku_countdown_remaining: float | None = None
-    virtual_camera = None
-    virtual_camera_initialized = False
+    virtual_camera = session.get("virtual_camera") if session is not None else None
+    virtual_camera_initialized = session is not None and "virtual_camera" in session
+    toast = session.pop("toast", None) if session is not None else None
+    toast_until = time.perf_counter() + 2.5 if toast else 0.0
     calibration_remaining = None
     last_gesture_report = 0.0
     started = time.perf_counter()
-    print("[Webcam] Esci dall'inquadratura per 4 secondi: acquisisco lo sfondo.")
+    if background is None:
+        print("[Webcam] Esci dall'inquadratura per 4 secondi: acquisisco lo sfondo.")
+    if session is not None and len(session.get("modes", ())) > 1:
+        names = ", ".join(f"{i}={m}" for i, m in enumerate(session["modes"], 1))
+        print(f"[Webcam] Cambia modo senza chiudere: N successivo, B precedente, {names}. "
+              f"Modo attuale: {mode}.")
     if mode == "goku":
         print(f"[Webcam] Goku: due dita unite alla fronte per {goku_delay:g} secondi per sparire o riapparire. "
               "Rilascia la posa prima di ripetere il gesto.")
@@ -996,6 +1045,8 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
             if not virtual_camera_initialized:
                 virtual_camera = open_virtual_camera(args, width, height)
                 virtual_camera_initialized = True
+                if session is not None:
+                    session["virtual_camera"] = virtual_camera
                 if virtual_camera is not None:
                     resources.callback(virtual_camera.close)
             if mode == "normal" and (dissolve_field is None or dissolve_field.shape != (height, width)):
@@ -1197,10 +1248,27 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
                 license_session.ensure_valid()
             if virtual_camera is not None:
                 send_virtual_frame(virtual_camera, display)
-            cv2.imshow(WINDOW_NAME, display)
+            preview = display
+            if toast and now < toast_until:
+                preview = display.copy()  # preview only: never painted into the virtual-camera feed
+                cv2.putText(preview, toast, (16, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                            (0, 0, 0), 4, cv2.LINE_AA)
+                cv2.putText(preview, toast, (16, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.9,
+                            (255, 255, 255), 2, cv2.LINE_AA)
+            cv2.imshow(WINDOW_NAME, preview)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
+                break
+            target_mode = (next_mode_for_key(key, mode, session.get("modes", ()))
+                           if session is not None else None)
+            if target_mode is not None:
+                session["next_mode"] = target_mode
+                session["toast"] = f"Modo: {target_mode.upper()}"
+                session["fullscreen"] = state.fullscreen
+                if background is not None:
+                    session["background"] = background
+                print(f"[Webcam] Cambio modo: {mode} -> {target_mode}")
                 break
             if key == ord(" "):
                 state.phase = "calibrating"
@@ -1267,7 +1335,9 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
             if virtual_camera is not None:
                 virtual_camera.sleep_until_next_frame()
     finally:
-        resources.close()
+        mode_resources.close()
+        if session is None or session.get("next_mode") is None:
+            resources.close()
 
     return 0
 
