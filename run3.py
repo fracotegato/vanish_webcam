@@ -43,7 +43,7 @@ FINGERTIP_INDICES = (8, 12, 16, 20)
 def load_meme(path):
     image = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if image is None:
-        raise FileNotFoundError(f"Impossibile leggere l'immagine: {path}")
+        raise FileNotFoundError(f"Unable to read the image: {path}")
     return image
 
 
@@ -59,7 +59,7 @@ def open_camera(index=0):
     for backend_name, backend in backends:
         cap = cv2.VideoCapture(index, backend)
         if not cap.isOpened():
-            attempts.append(f"{backend_name}: non disponibile")
+            attempts.append(f"{backend_name}: not available")
             cap.release()
             continue
 
@@ -71,18 +71,18 @@ def open_camera(index=0):
         for _ in range(30):
             ok, frame = cap.read()
             if ok and frame is not None and frame.size:
-                print(f"[WEBCAM] Backend attivo: {backend_name}")
+                print(f"[WEBCAM] Active backend: {backend_name}")
                 return cap, frame
             time.sleep(0.05)
 
-        attempts.append(f"{backend_name}: aperta, ma nessun frame ricevuto")
+        attempts.append(f"{backend_name}: opened, but no frame received")
         cap.release()
 
     details = "; ".join(attempts)
     raise RuntimeError(
-        "Non riesco a ricevere immagini dalla webcam. "
-        "Chiudi eventuali programmi che la stanno usando e controlla i permessi "
-        f"di Windows. Tentativi: {details}"
+        "Unable to receive images from the webcam. "
+        "Close any programs that are using it and check the Windows "
+        f"permissions. Attempts: {details}"
     )
 
 
@@ -878,14 +878,14 @@ def run_meme(license_session):
             fmt=pyvirtualcam.PixelFormat.BGR,
             backend="obs",
         )
-        print(f"[WEBCAM VIRTUALE] Attiva: {virtual_camera.device}")
+        print(f"[VIRTUAL CAMERA] Active: {virtual_camera.device}")
     except Exception as exc:
         cap.release()
         face_landmarker.close()
         hand_landmarker.close()
         raise RuntimeError(
-            "Non riesco ad avviare OBS Virtual Camera. Chiudi OBS Studio o "
-            "disattiva la sua Virtual Camera, quindi riprova."
+            "Unable to start OBS Virtual Camera. Close OBS Studio or "
+            "turn off its Virtual Camera, then try again."
         ) from exc
 
     cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
@@ -918,7 +918,7 @@ def run_meme(license_session):
                     time.sleep(0.03)
                     continue
                 raise RuntimeError(
-                    "La webcam ha smesso di inviare fotogrammi per circa un secondo."
+                    "The webcam stopped sending frames for about a second."
                 )
             camera_read_failures = 0
 
@@ -1047,27 +1047,27 @@ def run_meme(license_session):
 
             phase = (time.monotonic() * 0.65) % 1.0
             for index, square in squares.items():
-                draw_analysis_square(frame, square, f"MANO {index + 1}", phase)
+                draw_analysis_square(frame, square, f"HAND {index + 1}", phase)
 
             status_color = (0, 255, 210) if active_pose else (0, 210, 255)
             if active_pose == "hearing":
-                status = "POSE ASCOLTO RILEVATA"
+                status = "LISTENING POSE DETECTED"
             elif active_pose == "calma":
-                status = "GESTO CALMA RILEVATO"
+                status = "CALM GESTURE DETECTED"
             elif active_pose == "memeomg":
-                status = "MANI DIETRO LA TESTA RILEVATE"
+                status = "HANDS BEHIND HEAD DETECTED"
             elif active_pose == "sad":
-                status = "POSE PREGHIERA RILEVATA"
+                status = "PRAYER POSE DETECTED"
             elif active_pose == "me":
-                status = "INDICAZIONE SU DI ME RILEVATA"
+                status = "POINTING AT ME DETECTED"
             elif active_pose == "stop":
-                status = "GESTO TIMEOUT RILEVATO"
+                status = "TIMEOUT GESTURE DETECTED"
             elif active_pose == "ok":
-                status = "POLLICE ALZATO RILEVATO"
+                status = "THUMBS UP DETECTED"
             elif active_pose == "two_hands":
-                status = "POSE DUE MANI RILEVATA"
+                status = "TWO-HANDS POSE DETECTED"
             else:
-                status = "ANALISI MANI..."
+                status = "ANALYZING HANDS..."
             cv2.putText(
                 frame,
                 status,
@@ -1080,7 +1080,7 @@ def run_meme(license_session):
             )
             cv2.putText(
                 frame,
-                "Q/ESC: esci",
+                "Q/ESC: quit",
                 (18, CAMERA_HEIGHT - 16),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.48,
@@ -1091,7 +1091,7 @@ def run_meme(license_session):
 
             cv2.putText(
                 frame,
-                f"confidenza: {confidence:.0%}",
+                f"confidence: {confidence:.0%}",
                 (CAMERA_WIDTH - 185, CAMERA_HEIGHT - 16),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.48,
