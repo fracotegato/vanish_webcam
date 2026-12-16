@@ -1,3 +1,4 @@
+import os
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -6,7 +7,9 @@ from unittest.mock import Mock,patch
 import numpy as np
 
 from local_app import goku_settings as settings
-from local_app import vanish_cam as app
+from local_app import vanish_cam as app
+
+os.environ["VANISH_SYNC_ANALYSIS"] = "1"  # these loop tests use a mocked clock: run the analysis inline
 
 
 class SettingsTests(unittest.TestCase):

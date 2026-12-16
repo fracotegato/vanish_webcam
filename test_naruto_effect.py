@@ -1,3 +1,4 @@
+import os
 import unittest
 from contextlib import ExitStack
 from types import SimpleNamespace
@@ -10,7 +11,9 @@ from local_app.naruto_effect import (
     EFFECT_SECONDS, falling_log_anchor, joined_hands_from_landmarks,
     landed_log_anchor, load_log, overlay_log, render_substitution, substitution_anchor,
 )
-from local_app.test_video_output import arguments
+from local_app.test_video_output import arguments
+
+os.environ["VANISH_SYNC_ANALYSIS"] = "1"  # these loop tests use a mocked clock: run the analysis inline
 
 
 class JoinedHandsTests(unittest.TestCase):

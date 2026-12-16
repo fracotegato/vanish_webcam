@@ -38,6 +38,7 @@ try:
         load_log, overlay_log, render_substitution, substitution_anchor,
     )
     from .vanish_sound import SOUND_PATH, TELEPORT_SOUND_PATH, VanishSound
+    from .async_recognizer import AsyncRecognizer
 except ImportError:
     from goku_settings import choose_goku_delay
     from itachi_effect import CROW_SHEET_PATH, SHARINGAN_PATH, EFFECT_SECONDS as ITACHI_SECONDS, ItachiCrowEffect, ItachiGestureGate, ItachiPoseRecognizer, load_crow_sprites, load_sharingan_art
@@ -52,6 +53,7 @@ except ImportError:
         load_log, overlay_log, render_substitution, substitution_anchor,
     )
     from vanish_sound import SOUND_PATH, TELEPORT_SOUND_PATH, VanishSound
+    from async_recognizer import AsyncRecognizer
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -827,7 +829,7 @@ def recognize_gesture(
     image: mp.Image,
     timestamp_ms: int,
 ) -> tuple[str, float]:
-    if isinstance(recognizer, MultiViewGestureRecognizer):
+    if isinstance(recognizer, (MultiViewGestureRecognizer, AsyncRecognizer)):
         return recognizer.recognize_gesture(image, timestamp_ms)
     return classify_gesture_result(recognizer.recognize_for_video(image, timestamp_ms), image)
 
@@ -926,6 +928,9 @@ def run_camera(args: argparse.Namespace, resources: ExitStack, mode: str, licens
     resources.callback(capture.release)
     capture.set(cv2.CAP_PROP_FPS, args.fps)
     segmenter, recognizer = create_tasks(mode)
+    if os.environ.get("VANISH_SYNC_ANALYSIS") != "1":
+        # gesture/pose analysis takes 25-100 ms: keep it off the 33 ms video loop
+        recognizer = AsyncRecognizer(recognizer)
     resources.callback(segmenter.close)
     resources.callback(recognizer.close)
     log_sprite = load_log() if mode == "naruto" else None
